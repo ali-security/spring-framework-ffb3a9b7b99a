@@ -37,6 +37,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.lang.Nullable;
 import org.springframework.util.AntPathMatcher;
 import org.springframework.util.Assert;
+import org.springframework.util.ResourceUtils;
 import org.springframework.util.StringUtils;
 
 /**
@@ -175,6 +176,12 @@ public class VersionResourceResolver extends AbstractResourceResolver {
 		}
 
 		String simplePath = versionStrategy.removeVersion(requestPath, candidateVersion);
+		if (shouldIgnoreInputPath(simplePath)) {
+			if (logger.isTraceEnabled()) {
+				logger.trace("Ignoring invalid path after version removal for \"" + requestPath + "\"");
+			}
+			return null;
+		}
 		Resource baseResource = chain.resolveResource(request, simplePath, locations);
 		if (baseResource == null) {
 			return null;
@@ -230,6 +237,32 @@ public class VersionResourceResolver extends AbstractResourceResolver {
 			return this.versionStrategyMap.get(matchingPatterns.get(0));
 		}
 		return null;
+	}
+
+	/**
+	 * Whether the given path, obtained by removing the version from a request
+	 * path, must not be passed on to the rest of the resolver chain.
+	 * <p>The version substring is removed from a path that has already cleared
+	 * {@link ResourceHttpRequestHandler#isInvalidPath}, so the removal itself is
+	 * the only step that can turn an accepted path into an escaping one. Rejects
+	 * an empty result along with the same constructs
+	 * {@code ResourceHttpRequestHandler} rejects up front.
+	 */
+	private static boolean shouldIgnoreInputPath(String path) {
+		if (!StringUtils.hasText(path)) {
+			return true;
+		}
+		if (path.contains("WEB-INF") || path.contains("META-INF")) {
+			return true;
+		}
+		if (path.contains(":/")) {
+			String relativePath = (path.charAt(0) == '/' ? path.substring(1) : path);
+			if (ResourceUtils.isUrl(relativePath) || relativePath.startsWith("url:")) {
+				return true;
+			}
+		}
+		return (path.contains("../") ||
+				(path.contains("..") && StringUtils.cleanPath(path).contains("../")));
 	}
 
 
